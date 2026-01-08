@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project specific - output images
+output/
+*.jpg
+*.jpeg
+*.png
+!pictures_of_people_i_know/*.jpg
+!unknown_pictures/*.jpg
+
+# But keep the folder structure
+!output/.gitkeep
