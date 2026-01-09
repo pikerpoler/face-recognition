@@ -136,11 +136,17 @@ conda activate face
 python face_recognition_cli.py <known_folder> <unknown_folder> <output_folder> [--tolerance 0.6] [--show-distance]
 ```
 
+## Downloads
+
+Download the latest release: [GitHub Releases](https://github.com/pikerpoler/face-recognition/releases)
+
 ## Project Structure
 
 ```
 face recognition/
 ├── install.sh                    # Installation script
+├── build_app.sh                  # Build script for .app bundle
+├── upload_release.sh             # Upload to GitHub releases
 ├── Face Recognition.command      # Double-click launcher
 ├── requirements.txt              # Python dependencies
 ├── face_recognition_api.py       # Core API (pure logic)
