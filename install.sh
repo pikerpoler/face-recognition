@@ -19,7 +19,7 @@ NC='\033[0m' # No Color
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 cd "$SCRIPT_DIR"
 
-echo -e "${GREEN}Step 1/7:${NC} Checking for Homebrew..."
+echo -e "${GREEN}Step 1/8:${NC} Checking for Homebrew..."
 if ! command -v brew &> /dev/null; then
     echo -e "${YELLOW}Homebrew not found. Installing Homebrew...${NC}"
     /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
@@ -34,7 +34,7 @@ else
 fi
 
 echo ""
-echo -e "${GREEN}Step 2/7:${NC} Checking for Python 3..."
+echo -e "${GREEN}Step 2/8:${NC} Checking for Python 3..."
 if ! command -v python3 &> /dev/null; then
     echo -e "${YELLOW}Python 3 not found. Installing via Homebrew...${NC}"
     brew install python3
@@ -44,7 +44,7 @@ else
 fi
 
 echo ""
-echo -e "${GREEN}Step 3/7:${NC} Checking for Miniconda..."
+echo -e "${GREEN}Step 3/8:${NC} Checking for Miniconda..."
 CONDA_INSTALL_DIR="$HOME/miniconda3"
 BREW_CONDA_PATH="/opt/homebrew/Caskroom/miniconda/base"
 
@@ -90,7 +90,13 @@ else
 fi
 
 echo ""
-echo -e "${GREEN}Step 4/7:${NC} Creating conda environment 'face'..."
+echo -e "${GREEN}Step 4/8:${NC} Creating conda environment 'face'..."
+
+# Accept conda Terms of Service if needed (suppress errors if already accepted)
+echo -e "${YELLOW}Accepting conda Terms of Service...${NC}"
+conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main 2>/dev/null || true
+conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r 2>/dev/null || true
+
 if conda env list | grep -q "^face "; then
     echo -e "${YELLOW}Environment 'face' already exists. Removing old environment...${NC}"
     conda env remove -n face -y
@@ -101,12 +107,27 @@ source "$CONDA_BASE/etc/profile.d/conda.sh"
 conda activate face
 
 echo ""
-echo -e "${GREEN}Step 5/7:${NC} Installing Python dependencies..."
+echo -e "${GREEN}Step 5/8:${NC} Adding conda-forge channel (for dlib)..."
+# Add conda-forge channel for dlib
+conda config --add channels conda-forge
+conda config --set channel_priority strict
+
+echo ""
+echo -e "${GREEN}Step 6/8:${NC} Installing Python dependencies..."
+
+# Install dlib and face_recognition via conda (pre-built binaries, no compilation needed)
+echo -e "${YELLOW}Installing dlib and face_recognition via conda (pre-built)...${NC}"
+conda install -c conda-forge dlib -y
+
+# Upgrade pip first
 pip install --upgrade pip
+
+# Install other dependencies via pip
+echo -e "${YELLOW}Installing other Python packages via pip...${NC}"
 pip install face_recognition numpy Pillow click setuptools\<81 customtkinter tkinterdnd2
 
 echo ""
-echo -e "${GREEN}Step 6/7:${NC} Setting up launcher script..."
+echo -e "${GREEN}Step 7/7:${NC} Setting up launcher script..."
 
 # Update launcher to use the correct conda path
 LAUNCHER_SCRIPT="$SCRIPT_DIR/Face Recognition.command"
@@ -153,7 +174,7 @@ EOF
 chmod +x "$LAUNCHER_SCRIPT"
 
 echo ""
-echo -e "${GREEN}Step 7/7:${NC} Installation complete!"
+echo -e "${GREEN}Step 8/8:${NC} Installation complete!"
 echo ""
 echo -e "${GREEN}=================================================="
 echo "  Installation Successful!"
