@@ -11,8 +11,10 @@ setuptools<81
 # tkinter is part of Python standard library
 
 # UI - CustomTkinter (modern themed Tkinter)
-# Uncomment if using CustomTkinter UI:
-# customtkinter>=5.0.0
+customtkinter>=5.0.0
+
+# UI - Drag & Drop support
+tkinterdnd2>=0.4.0
 
 # UI - Web (Flask)
 # Uncomment if using Web UI:
