@@ -77,7 +77,7 @@ def scan_known_people(images_with_names, warning_callback=None):
     return known_names, known_face_encodings, warnings
 
 
-def process_image(image, known_names, known_face_encodings, tolerance=0.6, max_size=1600):
+def process_image(image, known_names, known_face_encodings, tolerance=0.6, max_size=1600, show_distance=False):
     """
     Process a single image to find and identify faces.
     
@@ -87,6 +87,7 @@ def process_image(image, known_names, known_face_encodings, tolerance=0.6, max_s
         known_face_encodings: List of known face encodings
         tolerance: Distance threshold for face matching (lower = stricter)
         max_size: Maximum dimension for image scaling (performance optimization)
+        show_distance: Whether to display distance values on the image
         
     Returns:
         dict: {
@@ -156,9 +157,23 @@ def process_image(image, known_names, known_face_encodings, tolerance=0.6, max_s
         draw.rectangle(((left, top), (right, bottom)), outline=(0, 0, 255))
         
         # Draw a label with a name below the face
-        text_height = 16
-        draw.rectangle(((left, bottom - text_height - 10), (right, bottom)), fill=(0, 0, 255), outline=(0, 0, 255))
-        draw.text((left + 6, bottom - text_height - 5), name, fill=(255, 255, 255, 255))
+        # Calculate text height to accommodate distance if shown
+        text_line_height = 16
+        padding = 10
+        label_height = text_line_height + padding if not (show_distance and best_distance is not None) else (text_line_height * 2 + padding)
+        
+        draw.rectangle(((left, bottom - label_height), (right, bottom)), fill=(0, 0, 255), outline=(0, 0, 255))
+        
+        # Draw text - if showing distance, use two lines
+        if show_distance and best_distance is not None:
+            # Draw name on first line
+            draw.text((left + 6, bottom - label_height + 3), name, fill=(255, 255, 255, 255))
+            # Draw distance on second line
+            distance_text = f"d:{best_distance:.3f}"
+            draw.text((left + 6, bottom - label_height + text_line_height + 3), distance_text, fill=(255, 255, 255, 255))
+        else:
+            # Single line - just the name
+            draw.text((left + 6, bottom - label_height + 3), name, fill=(255, 255, 255, 255))
     
     # Remove the drawing library from memory as per the Pillow docs
     del draw

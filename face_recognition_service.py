@@ -168,7 +168,8 @@ class FaceRecognitionService:
                     img,
                     self._known_names,
                     self._known_encodings,
-                    tolerance=tolerance
+                    tolerance=tolerance,
+                    show_distance=show_distance
                 )
                 
                 # Save annotated image

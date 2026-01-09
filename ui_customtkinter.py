@@ -236,8 +236,8 @@ class FaceRecognitionApp(CTkDnD):
         super().__init__()
         
         self.title("Face Recognition")
-        self.geometry("780x750")
-        self.minsize(700, 650)
+        self.geometry("800x900")
+        self.minsize(720, 800)
         
         # Variables
         self.known_folder = tk.StringVar()
