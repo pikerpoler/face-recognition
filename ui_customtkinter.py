@@ -4,9 +4,10 @@
 Face Recognition - CustomTkinter GUI
 
 A modern-styled GUI using CustomTkinter for a polished look.
-Provides folder selection, tolerance adjustment, and progress display.
+Provides folder selection via drag & drop or browse, tolerance adjustment, 
+and progress display.
 
-Requires: pip install customtkinter
+Requires: pip install customtkinter tkinterdnd2
 """
 
 import os
@@ -19,9 +20,17 @@ try:
     import customtkinter as ctk
 except ImportError:
     print("CustomTkinter not installed. Install with: pip install customtkinter")
-    print("Falling back to standard Tkinter...")
     import sys
     sys.exit(1)
+
+# Try to import drag and drop support
+try:
+    from tkinterdnd2 import TkinterDnD, DND_FILES
+    HAS_DND = True
+except ImportError:
+    HAS_DND = False
+    print("Note: tkinterdnd2 not installed. Drag & drop disabled.")
+    print("Install with: pip install tkinterdnd2")
 
 from face_recognition_service import FaceRecognitionService
 from ui_common import validate_folders, format_results
@@ -32,15 +41,128 @@ ctk.set_appearance_mode("dark")  # "dark", "light", or "system"
 ctk.set_default_color_theme("blue")  # "blue", "green", "dark-blue"
 
 
-class FaceRecognitionApp(ctk.CTk):
+class CTkDnD(ctk.CTk, TkinterDnD.DnDWrapper):
+    """CustomTkinter window with drag and drop support."""
+    
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if HAS_DND:
+            self.TkdndVersion = TkinterDnD._require(self)
+
+
+class DropEntry(ctk.CTkFrame):
+    """A CustomTkinter entry with drag & drop support."""
+    
+    def __init__(self, parent, text_var: tk.StringVar, placeholder: str, **kwargs):
+        super().__init__(parent, fg_color="transparent", **kwargs)
+        
+        self.text_var = text_var
+        self.placeholder = placeholder
+        self._is_hovering = False
+        
+        # Configure grid
+        self.grid_columnconfigure(0, weight=1)
+        
+        # Entry
+        self.entry = ctk.CTkEntry(
+            self,
+            textvariable=text_var,
+            placeholder_text=placeholder,
+            height=36
+        )
+        self.entry.grid(row=0, column=0, sticky="ew", padx=(0, 10))
+        
+        # Browse button
+        self.browse_btn = ctk.CTkButton(
+            self,
+            text="Browse",
+            width=80,
+            height=36,
+            command=self._browse
+        )
+        self.browse_btn.grid(row=0, column=1)
+        
+        # Drop hint
+        self.hint_label = ctk.CTkLabel(
+            self,
+            text="📁 Drag & drop folder here" if HAS_DND else "",
+            font=ctk.CTkFont(size=11),
+            text_color="gray"
+        )
+        self.hint_label.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        
+        # Setup drag and drop
+        if HAS_DND:
+            self._setup_dnd()
+    
+    def _setup_dnd(self):
+        """Setup drag and drop handlers."""
+        # Register drop targets - use the underlying tk widget
+        self.entry._entry.drop_target_register(DND_FILES)
+        self.entry._entry.dnd_bind('<<Drop>>', self._on_drop)
+        self.entry._entry.dnd_bind('<<DragEnter>>', self._on_drag_enter)
+        self.entry._entry.dnd_bind('<<DragLeave>>', self._on_drag_leave)
+        
+        # Also register the frame itself
+        self.drop_target_register(DND_FILES)
+        self.dnd_bind('<<Drop>>', self._on_drop)
+        self.dnd_bind('<<DragEnter>>', self._on_drag_enter)
+        self.dnd_bind('<<DragLeave>>', self._on_drag_leave)
+    
+    def _on_drop(self, event):
+        """Handle file/folder drop."""
+        path = event.data
+        
+        # Clean up the path
+        if path.startswith('{') and path.endswith('}'):
+            path = path[1:-1]
+        
+        if '\n' in path:
+            path = path.split('\n')[0]
+        
+        path = path.strip()
+        
+        # Set the path
+        if os.path.isdir(path):
+            self.text_var.set(path)
+        elif os.path.isfile(path):
+            self.text_var.set(os.path.dirname(path))
+        
+        self._on_drag_leave(None)
+        return event.action
+    
+    def _on_drag_enter(self, event):
+        """Visual feedback when dragging over."""
+        self._is_hovering = True
+        self.entry.configure(border_color="#1f6aa5")
+        self.hint_label.configure(text="📂 Drop folder here!", text_color="#1f6aa5")
+        return event.action
+    
+    def _on_drag_leave(self, event):
+        """Reset visual feedback."""
+        self._is_hovering = False
+        self.entry.configure(border_color=None)
+        self.hint_label.configure(text="📁 Drag & drop folder here", text_color="gray")
+    
+    def _browse(self):
+        """Open folder browser dialog."""
+        folder = filedialog.askdirectory(
+            title="Select Folder",
+            initialdir=self.text_var.get() or os.path.expanduser("~")
+        )
+        if folder:
+            self.text_var.set(folder)
+
+
+class FaceRecognitionApp(CTkDnD if HAS_DND else ctk.CTk):
     """Main application window for face recognition with modern styling."""
     
     def __init__(self):
         super().__init__()
         
         self.title("Face Recognition")
-        self.geometry("750x700")
-        self.minsize(650, 600)
+        self.geometry("780x750")
+        self.minsize(700, 650)
         
         # Variables
         self.known_folder = tk.StringVar()
@@ -68,90 +190,64 @@ class FaceRecognitionApp(ctk.CTk):
             text="Face Recognition",
             font=ctk.CTkFont(size=28, weight="bold")
         )
-        self.title_label.grid(row=0, column=0, padx=20, pady=(20, 10))
+        self.title_label.grid(row=0, column=0, padx=20, pady=(20, 5))
         
-        # Subtitle
+        # Subtitle with drag & drop status
+        dnd_text = "Drag & drop folders or browse to select" if HAS_DND else "Browse to select folders"
         self.subtitle_label = ctk.CTkLabel(
             self,
-            text="Identify faces in images using machine learning",
-            font=ctk.CTkFont(size=14),
+            text=dnd_text,
+            font=ctk.CTkFont(size=13),
             text_color="gray"
         )
-        self.subtitle_label.grid(row=1, column=0, padx=20, pady=(0, 20))
+        self.subtitle_label.grid(row=1, column=0, padx=20, pady=(0, 15))
         
         # Folders Frame
         self.folders_frame = ctk.CTkFrame(self)
         self.folders_frame.grid(row=2, column=0, padx=20, pady=10, sticky="ew")
-        self.folders_frame.grid_columnconfigure(1, weight=1)
+        self.folders_frame.grid_columnconfigure(0, weight=1)
         
         # Known people folder
         ctk.CTkLabel(
             self.folders_frame,
             text="Known People Folder:",
-            font=ctk.CTkFont(size=13)
+            font=ctk.CTkFont(size=13, weight="bold")
         ).grid(row=0, column=0, padx=15, pady=(15, 5), sticky="w")
         
-        self.known_entry = ctk.CTkEntry(
+        self.known_drop = DropEntry(
             self.folders_frame,
-            textvariable=self.known_folder,
-            placeholder_text="Select folder with known faces...",
-            width=400
+            self.known_folder,
+            "Folder with images of known people..."
         )
-        self.known_entry.grid(row=0, column=1, padx=5, pady=(15, 5), sticky="ew")
-        
-        self.known_btn = ctk.CTkButton(
-            self.folders_frame,
-            text="Browse",
-            width=80,
-            command=lambda: self._browse_folder(self.known_folder)
-        )
-        self.known_btn.grid(row=0, column=2, padx=(5, 15), pady=(15, 5))
+        self.known_drop.grid(row=1, column=0, padx=15, pady=(0, 10), sticky="ew")
         
         # Unknown pictures folder
         ctk.CTkLabel(
             self.folders_frame,
             text="Unknown Pictures Folder:",
-            font=ctk.CTkFont(size=13)
-        ).grid(row=1, column=0, padx=15, pady=5, sticky="w")
+            font=ctk.CTkFont(size=13, weight="bold")
+        ).grid(row=2, column=0, padx=15, pady=(10, 5), sticky="w")
         
-        self.unknown_entry = ctk.CTkEntry(
+        self.unknown_drop = DropEntry(
             self.folders_frame,
-            textvariable=self.unknown_folder,
-            placeholder_text="Select folder with images to identify...",
-            width=400
+            self.unknown_folder,
+            "Folder with images to identify..."
         )
-        self.unknown_entry.grid(row=1, column=1, padx=5, pady=5, sticky="ew")
-        
-        self.unknown_btn = ctk.CTkButton(
-            self.folders_frame,
-            text="Browse",
-            width=80,
-            command=lambda: self._browse_folder(self.unknown_folder)
-        )
-        self.unknown_btn.grid(row=1, column=2, padx=(5, 15), pady=5)
+        self.unknown_drop.grid(row=3, column=0, padx=15, pady=(0, 10), sticky="ew")
         
         # Output folder
         ctk.CTkLabel(
             self.folders_frame,
             text="Output Folder:",
-            font=ctk.CTkFont(size=13)
-        ).grid(row=2, column=0, padx=15, pady=(5, 15), sticky="w")
+            font=ctk.CTkFont(size=13, weight="bold")
+        ).grid(row=4, column=0, padx=15, pady=(10, 5), sticky="w")
         
-        self.output_entry = ctk.CTkEntry(
+        self.output_drop = DropEntry(
             self.folders_frame,
-            textvariable=self.output_folder,
-            placeholder_text="Select folder for output images...",
-            width=400
+            self.output_folder,
+            "Folder for output images..."
         )
-        self.output_entry.grid(row=2, column=1, padx=5, pady=(5, 15), sticky="ew")
-        
-        self.output_btn = ctk.CTkButton(
-            self.folders_frame,
-            text="Browse",
-            width=80,
-            command=lambda: self._browse_folder(self.output_folder)
-        )
-        self.output_btn.grid(row=2, column=2, padx=(5, 15), pady=(5, 15))
+        self.output_drop.grid(row=5, column=0, padx=15, pady=(0, 15), sticky="ew")
         
         # Options Frame
         self.options_frame = ctk.CTkFrame(self)
@@ -185,7 +281,7 @@ class FaceRecognitionApp(ctk.CTk):
         
         ctk.CTkLabel(
             self.options_frame,
-            text="(lower = stricter matching)",
+            text="(lower = stricter)",
             font=ctk.CTkFont(size=11),
             text_color="gray"
         ).grid(row=0, column=3, padx=(0, 15), pady=15)
@@ -252,15 +348,6 @@ class FaceRecognitionApp(ctk.CTk):
             command=self._toggle_theme
         )
         self.theme_btn.grid(row=6, column=0, padx=20, pady=(5, 15), sticky="e")
-    
-    def _browse_folder(self, var: tk.StringVar):
-        """Open folder browser dialog."""
-        folder = filedialog.askdirectory(
-            title="Select Folder",
-            initialdir=var.get() or os.path.expanduser("~")
-        )
-        if folder:
-            var.set(folder)
     
     def _update_tolerance_label(self, value):
         """Update the tolerance value display."""
