@@ -24,26 +24,15 @@ except ImportError:
     sys.exit(1)
 
 # Try to import drag and drop support
-# Note: TkinterDnD is disabled when running as a PyInstaller bundle
-# because it causes menu initialization crashes on macOS
-import sys
-_is_frozen = getattr(sys, 'frozen', False)
-
-if _is_frozen:
-    # Disable DnD in bundled app to avoid macOS Tk menu crashes
+try:
+    from tkinterdnd2 import TkinterDnD, DND_FILES
+    HAS_DND = True
+except ImportError:
     HAS_DND = False
     TkinterDnD = None
     DND_FILES = None
-else:
-    try:
-        from tkinterdnd2 import TkinterDnD, DND_FILES
-        HAS_DND = True
-    except ImportError:
-        HAS_DND = False
-        TkinterDnD = None
-        DND_FILES = None
-        print("Note: tkinterdnd2 not installed. Drag & drop disabled.")
-        print("Install with: pip install tkinterdnd2")
+    print("Note: tkinterdnd2 not installed. Drag & drop disabled.")
+    print("Install with: pip install tkinterdnd2")
 
 from face_recognition_service import FaceRecognitionService
 from ui_common import validate_folders, format_results
@@ -54,17 +43,57 @@ ctk.set_appearance_mode("dark")  # "dark", "light", or "system"
 ctk.set_default_color_theme("blue")  # "blue", "green", "dark-blue"
 
 
-# Only define CTkDnD if TkinterDnD is available
+# Define CTkDnD with delayed DnD initialization to avoid macOS menu crash
 if HAS_DND and TkinterDnD is not None:
     class CTkDnD(ctk.CTk, TkinterDnD.DnDWrapper):
-        """CustomTkinter window with drag and drop support."""
+        """CustomTkinter window with delayed drag-and-drop support.
+        
+        DnD initialization is delayed to avoid crashes with macOS Tk menu
+        initialization when bundled with PyInstaller.
+        """
         
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
-            self.TkdndVersion = TkinterDnD._require(self)
+            self.TkdndVersion = None
+            self._dnd_ready = False
+            self._dnd_ready_callbacks = []
+            # Delay tkdnd loading until after window/menu is fully set up
+            self.after(100, self._init_dnd)
+        
+        def _init_dnd(self):
+            """Initialize drag-and-drop after window setup."""
+            try:
+                self.TkdndVersion = TkinterDnD._require(self)
+                self._dnd_ready = True
+                # Call any pending callbacks
+                for callback in self._dnd_ready_callbacks:
+                    try:
+                        callback()
+                    except Exception as e:
+                        print(f"DnD callback error: {e}")
+                self._dnd_ready_callbacks.clear()
+            except Exception as e:
+                print(f"DnD initialization failed: {e}")
+                self._dnd_ready = False
+        
+        def on_dnd_ready(self, callback):
+            """Register a callback to be called when DnD is ready."""
+            if self._dnd_ready:
+                callback()
+            else:
+                self._dnd_ready_callbacks.append(callback)
 else:
-    # Fallback: just use regular CTk
-    CTkDnD = ctk.CTk
+    # Fallback: just use regular CTk with stub methods
+    class CTkDnD(ctk.CTk):
+        """Fallback CTk without DnD support."""
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.TkdndVersion = None
+            self._dnd_ready = False
+        
+        def on_dnd_ready(self, callback):
+            """No-op when DnD not available."""
+            pass
 
 
 class DropEntry(ctk.CTkFrame):
@@ -76,6 +105,7 @@ class DropEntry(ctk.CTkFrame):
         self.text_var = text_var
         self.placeholder = placeholder
         self._is_hovering = False
+        self._dnd_setup_done = False
         
         # Configure grid
         self.grid_columnconfigure(0, weight=1)
@@ -99,18 +129,45 @@ class DropEntry(ctk.CTkFrame):
         )
         self.browse_btn.grid(row=0, column=1)
         
-        # Drop hint
+        # Drop hint (will be updated when DnD is ready)
         self.hint_label = ctk.CTkLabel(
             self,
-            text="📁 Drag & drop folder here" if HAS_DND else "",
+            text="",
             font=ctk.CTkFont(size=11),
             text_color="gray"
         )
         self.hint_label.grid(row=1, column=0, sticky="w", pady=(4, 0))
         
-        # Setup drag and drop
+        # Setup drag and drop when ready (delayed to avoid macOS menu crash)
         if HAS_DND:
+            self.after(150, self._try_setup_dnd)
+    
+    def _try_setup_dnd(self):
+        """Try to setup DnD, retry if not ready yet."""
+        if self._dnd_setup_done:
+            return
+        
+        # Find root window
+        root = self.winfo_toplevel()
+        
+        # Check if root has DnD ready
+        if hasattr(root, '_dnd_ready') and root._dnd_ready:
             self._setup_dnd()
+            self._dnd_setup_done = True
+            self.hint_label.configure(text="📁 Drag & drop folder here")
+        elif hasattr(root, 'on_dnd_ready'):
+            # Register callback
+            root.on_dnd_ready(self._delayed_setup_dnd)
+        else:
+            # Retry after a short delay
+            self.after(100, self._try_setup_dnd)
+    
+    def _delayed_setup_dnd(self):
+        """Called when DnD becomes ready."""
+        if not self._dnd_setup_done:
+            self._setup_dnd()
+            self._dnd_setup_done = True
+            self.hint_label.configure(text="📁 Drag & drop folder here")
     
     def _setup_dnd(self):
         """Setup drag and drop handlers."""
@@ -159,7 +216,8 @@ class DropEntry(ctk.CTkFrame):
         """Reset visual feedback."""
         self._is_hovering = False
         self.entry.configure(border_color=None)
-        self.hint_label.configure(text="📁 Drag & drop folder here", text_color="gray")
+        if getattr(self, '_dnd_setup_done', False):
+            self.hint_label.configure(text="📁 Drag & drop folder here", text_color="gray")
     
     def _browse(self):
         """Open folder browser dialog."""
