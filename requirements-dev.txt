@@ -1,0 +1,13 @@
+# Development dependencies for Face Recognition project
+# Install with: pip install -r requirements-dev.txt
+
+# Include base requirements
+-r requirements.txt
+
+# App Packaging
+pyinstaller>=6.0.0
+
+# Optional: Code quality tools
+# black>=23.0.0
+# flake8>=6.0.0
+# pytest>=7.0.0

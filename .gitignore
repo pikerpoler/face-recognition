@@ -30,3 +30,10 @@ output/
 
 # But keep the folder structure
 !output/.gitkeep
+
+# PyInstaller
+build/
+dist/
+*.spec.bak
+*.manifest
+*.log
