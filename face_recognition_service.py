@@ -9,6 +9,7 @@ file I/O, folder management, and progress reporting.
 import os
 from typing import Callable, Optional, List, Dict, Any
 from PIL import Image
+import threading
 
 from face_recognition_api import scan_known_people, process_image
 from ui_common import get_image_files, ensure_output_folder, validate_folders
@@ -31,6 +32,18 @@ class FaceRecognitionService:
         self._known_names: List[str] = []
         self._known_encodings: List[Any] = []
         self._scan_warnings: List[str] = []
+        self._stop_flag = False
+        self._stop_lock = threading.Lock()
+    
+    def stop_processing(self):
+        """Stop the current processing operation."""
+        with self._stop_lock:
+            self._stop_flag = True
+    
+    def reset_stop_flag(self):
+        """Reset the stop flag for a new processing operation."""
+        with self._stop_lock:
+            self._stop_flag = False
     
     def load_known_people(self, known_people_folder: str) -> tuple[int, List[str]]:
         """
@@ -126,8 +139,26 @@ class FaceRecognitionService:
                 'error': f"Could not create output folder: {output_folder}"
             }
         
+        # Reset stop flag at start of processing
+        self.reset_stop_flag()
+        
         # Load known people
         num_known, scan_warnings = self.load_known_people(known_people_folder)
+        
+        # Check for stop after loading known people
+        with self._stop_lock:
+            should_stop = self._stop_flag
+        if should_stop:
+            return {
+                'results': [],
+                'total_processed': 0,
+                'total_faces_found': 0,
+                'total_matches': 0,
+                'warnings': scan_warnings,
+                'success': False,
+                'error': 'Processing stopped by user',
+                'stopped': True
+            }
         
         if num_known == 0:
             return {
@@ -151,6 +182,21 @@ class FaceRecognitionService:
         
         # Process each unknown image
         for i, file_path in enumerate(unknown_files):
+            # Check for stop flag
+            with self._stop_lock:
+                should_stop = self._stop_flag
+            if should_stop:
+                return {
+                    'results': results,
+                    'total_processed': i,
+                    'total_faces_found': total_faces,
+                    'total_matches': total_matches,
+                    'warnings': all_warnings,
+                    'success': False,
+                    'error': 'Processing stopped by user',
+                    'stopped': True
+                }
+            
             filename = os.path.basename(file_path)
             
             # Report progress
@@ -210,7 +256,8 @@ class FaceRecognitionService:
             'total_matches': total_matches,
             'warnings': all_warnings,
             'success': True,
-            'error': None
+            'error': None,
+            'stopped': False
         }
     
     def process_single_image(

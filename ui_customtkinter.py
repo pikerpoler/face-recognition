@@ -13,7 +13,7 @@ Requires: pip install customtkinter tkinterdnd2
 import os
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox
+from tkinter import filedialog
 from typing import Optional
 
 try:
@@ -246,6 +246,7 @@ class FaceRecognitionApp(CTkDnD):
         self.tolerance = tk.DoubleVar(value=0.6)
         self.show_distance = tk.BooleanVar(value=False)
         self.is_processing = False
+        self.processing_thread: Optional[threading.Thread] = None
         
         # Service instance
         self.service: Optional[FaceRecognitionService] = None
@@ -370,15 +371,34 @@ class FaceRecognitionApp(CTkDnD):
         )
         self.show_distance_check.grid(row=1, column=0, columnspan=4, padx=15, pady=(0, 15), sticky="w")
         
+        # Button frame for RUN and STOP buttons
+        self.button_frame = ctk.CTkFrame(self)
+        self.button_frame.grid(row=4, column=0, padx=20, pady=15)
+        self.button_frame.grid_columnconfigure(0, weight=1)
+        self.button_frame.grid_columnconfigure(1, weight=1)
+        
         # Run button
         self.run_btn = ctk.CTkButton(
-            self,
+            self.button_frame,
             text="RUN PROGRAM",
             font=ctk.CTkFont(size=16, weight="bold"),
             height=45,
             command=self._run_recognition
         )
-        self.run_btn.grid(row=4, column=0, padx=20, pady=15)
+        self.run_btn.grid(row=0, column=0, padx=(0, 10), sticky="ew")
+        
+        # Stop button (always visible, but disabled initially)
+        self.stop_btn = ctk.CTkButton(
+            self.button_frame,
+            text="STOP",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            height=45,
+            fg_color="gray",
+            hover_color="darkgray",
+            command=self._stop_processing,
+            state="disabled"
+        )
+        self.stop_btn.grid(row=0, column=1, padx=(10, 0), sticky="ew")
         
         # Progress Frame
         self.progress_frame = ctk.CTkFrame(self)
@@ -462,19 +482,22 @@ class FaceRecognitionApp(CTkDnD):
         
         valid, errors = validate_folders(known, unknown, output)
         if not valid:
-            messagebox.showerror("Validation Error", "\n".join(errors))
+            # Show validation errors in results area instead of popup
+            error_text = "\n".join(["  " + e for e in errors])
+            self._set_results("=" * 50 + "\n  VALIDATION ERROR\n" + "=" * 50 + "\n\n" + error_text)
             return
         
         # Start processing
         self.is_processing = True
         self.run_btn.configure(state="disabled")
+        self.stop_btn.configure(state="normal", fg_color="red", hover_color="darkred")
         self._set_results("")
         self.progress_bar.set(0)
         self.progress_label.configure(text="Starting...")
         
         # Run in background thread
-        thread = threading.Thread(target=self._process_images, daemon=True)
-        thread.start()
+        self.processing_thread = threading.Thread(target=self._process_images, daemon=True)
+        self.processing_thread.start()
     
     def _process_images(self):
         """Process images (runs in background thread)."""
@@ -502,14 +525,60 @@ class FaceRecognitionApp(CTkDnD):
         except Exception as e:
             self.after(0, lambda: self._processing_error(str(e)))
     
+    def _stop_processing(self):
+        """Stop the current processing operation."""
+        if self.service and self.is_processing:
+            self.service.stop_processing()
+            self.progress_label.configure(text="Stopping...")
+    
     def _processing_complete(self, result: dict):
         """Handle processing completion (called on main thread)."""
         self.is_processing = False
         self.run_btn.configure(state="normal")
-        self.progress_bar.set(1)
+        self.stop_btn.configure(state="disabled", fg_color="gray", hover_color="darkgray")
         
-        if result['success']:
+        # Check if processing was stopped
+        stopped = result.get('stopped', False)
+        
+        if stopped:
+            self.progress_label.configure(text="Stopped")
+            self.progress_bar.set(result.get('total_processed', 0) / max(result.get('total_processed', 1), 1))
+            
+            # Format results with stop message
+            output_lines = []
+            output_lines.append("=" * 50)
+            output_lines.append("  PROCESSING STOPPED BY USER")
+            output_lines.append("=" * 50)
+            output_lines.append("")
+            output_lines.append(f"  Images processed:  {result.get('total_processed', 0)}")
+            output_lines.append(f"  Faces found:       {result.get('total_faces_found', 0)}")
+            output_lines.append(f"  Matches:           {result.get('total_matches', 0)}")
+            output_lines.append("")
+            
+            if result.get('results'):
+                output_lines.append("-" * 50)
+                output_lines.append("  PARTIAL RESULTS")
+                output_lines.append("-" * 50)
+                output_lines.append("")
+                
+                # Add partial results
+                formatted = format_results(result['results'], self.show_distance.get())
+                output_lines.append(formatted)
+            
+            # Add warnings if any
+            if result.get('warnings'):
+                output_lines.append("")
+                output_lines.append("-" * 50)
+                output_lines.append("  WARNINGS")
+                output_lines.append("-" * 50)
+                for w in result['warnings']:
+                    output_lines.append(f"  • {w}")
+            
+            self._set_results("\n".join(output_lines))
+        
+        elif result['success']:
             self.progress_label.configure(text="Complete!")
+            self.progress_bar.set(1)
             
             # Format results
             output_lines = []
@@ -521,6 +590,8 @@ class FaceRecognitionApp(CTkDnD):
             output_lines.append(f"  Faces found:       {result['total_faces_found']}")
             output_lines.append(f"  Matches:           {result['total_matches']}")
             output_lines.append("")
+            output_lines.append(f"  Output saved to:   {self.output_folder.get()}")
+            output_lines.append("")
             output_lines.append("-" * 50)
             output_lines.append("  DETAILED RESULTS")
             output_lines.append("-" * 50)
@@ -531,7 +602,7 @@ class FaceRecognitionApp(CTkDnD):
             output_lines.append(formatted)
             
             # Add warnings if any
-            if result['warnings']:
+            if result.get('warnings'):
                 output_lines.append("")
                 output_lines.append("-" * 50)
                 output_lines.append("  WARNINGS")
@@ -540,28 +611,46 @@ class FaceRecognitionApp(CTkDnD):
                     output_lines.append(f"  • {w}")
             
             self._set_results("\n".join(output_lines))
-            
-            # Show success message
-            messagebox.showinfo(
-                "Complete",
-                f"Processing complete!\n\n"
-                f"Processed: {result['total_processed']} images\n"
-                f"Faces found: {result['total_faces_found']}\n"
-                f"Matches: {result['total_matches']}\n\n"
-                f"Output saved to:\n{self.output_folder.get()}"
-            )
         else:
             self.progress_label.configure(text="Failed")
-            self._set_results(f"Error: {result['error']}")
-            messagebox.showerror("Error", result['error'])
+            self.progress_bar.set(0)
+            
+            # Format error message
+            output_lines = []
+            output_lines.append("=" * 50)
+            output_lines.append("  ERROR")
+            output_lines.append("=" * 50)
+            output_lines.append("")
+            output_lines.append(f"  {result.get('error', 'Unknown error')}")
+            output_lines.append("")
+            
+            if result.get('warnings'):
+                output_lines.append("-" * 50)
+                output_lines.append("  WARNINGS")
+                output_lines.append("-" * 50)
+                for w in result['warnings']:
+                    output_lines.append(f"  • {w}")
+            
+            self._set_results("\n".join(output_lines))
     
     def _processing_error(self, error: str):
         """Handle processing error (called on main thread)."""
         self.is_processing = False
         self.run_btn.configure(state="normal")
+        self.stop_btn.configure(state="disabled", fg_color="gray", hover_color="darkgray")
         self.progress_label.configure(text="Error")
-        self._set_results(f"Error: {error}")
-        messagebox.showerror("Error", error)
+        self.progress_bar.set(0)
+        
+        # Format error message in results area
+        output_lines = []
+        output_lines.append("=" * 50)
+        output_lines.append("  ERROR")
+        output_lines.append("=" * 50)
+        output_lines.append("")
+        output_lines.append(f"  {error}")
+        output_lines.append("")
+        
+        self._set_results("\n".join(output_lines))
 
 
 def main():
