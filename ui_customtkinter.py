@@ -24,13 +24,26 @@ except ImportError:
     sys.exit(1)
 
 # Try to import drag and drop support
-try:
-    from tkinterdnd2 import TkinterDnD, DND_FILES
-    HAS_DND = True
-except ImportError:
+# Note: TkinterDnD is disabled when running as a PyInstaller bundle
+# because it causes menu initialization crashes on macOS
+import sys
+_is_frozen = getattr(sys, 'frozen', False)
+
+if _is_frozen:
+    # Disable DnD in bundled app to avoid macOS Tk menu crashes
     HAS_DND = False
-    print("Note: tkinterdnd2 not installed. Drag & drop disabled.")
-    print("Install with: pip install tkinterdnd2")
+    TkinterDnD = None
+    DND_FILES = None
+else:
+    try:
+        from tkinterdnd2 import TkinterDnD, DND_FILES
+        HAS_DND = True
+    except ImportError:
+        HAS_DND = False
+        TkinterDnD = None
+        DND_FILES = None
+        print("Note: tkinterdnd2 not installed. Drag & drop disabled.")
+        print("Install with: pip install tkinterdnd2")
 
 from face_recognition_service import FaceRecognitionService
 from ui_common import validate_folders, format_results
@@ -41,13 +54,17 @@ ctk.set_appearance_mode("dark")  # "dark", "light", or "system"
 ctk.set_default_color_theme("blue")  # "blue", "green", "dark-blue"
 
 
-class CTkDnD(ctk.CTk, TkinterDnD.DnDWrapper):
-    """CustomTkinter window with drag and drop support."""
-    
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        if HAS_DND:
+# Only define CTkDnD if TkinterDnD is available
+if HAS_DND and TkinterDnD is not None:
+    class CTkDnD(ctk.CTk, TkinterDnD.DnDWrapper):
+        """CustomTkinter window with drag and drop support."""
+        
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
             self.TkdndVersion = TkinterDnD._require(self)
+else:
+    # Fallback: just use regular CTk
+    CTkDnD = ctk.CTk
 
 
 class DropEntry(ctk.CTkFrame):
@@ -154,7 +171,7 @@ class DropEntry(ctk.CTkFrame):
             self.text_var.set(folder)
 
 
-class FaceRecognitionApp(CTkDnD if HAS_DND else ctk.CTk):
+class FaceRecognitionApp(CTkDnD):
     """Main application window for face recognition with modern styling."""
     
     def __init__(self):

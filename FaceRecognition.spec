@@ -91,14 +91,14 @@ except ImportError:
 
 # Analysis
 a = Analysis(
-    ['ui_customtkinter.py'],
+    ['app_launcher.py'],
     pathex=[project_dir],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=['hooks'],  # Custom hooks directory
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=['hooks/pyi_rth_tkinter_fix.py'],
     excludes=[
         # Exclude unnecessary modules to reduce size
         'matplotlib',
@@ -135,7 +135,7 @@ exe = EXE(
     upx=True,
     console=False,  # No console window
     disable_windowed_traceback=False,
-    argv_emulation=True,  # macOS argv emulation
+    argv_emulation=False,  # Disabled - causes Tk menu crashes on macOS
     target_arch=None,  # Build for current architecture
     codesign_identity=None,
     entitlements_file=None,
@@ -167,5 +167,9 @@ app = BUNDLE(
         'NSAppleEventsUsageDescription': 'Face Recognition needs to automate tasks.',
         'NSCameraUsageDescription': 'Face Recognition may use the camera for live recognition.',
         'LSMinimumSystemVersion': '10.13.0',
+        # Fix for Tkinter menu issues on macOS
+        'LSEnvironment': {
+            'TK_SILENCE_DEPRECATION': '1',
+        },
     },
 )
