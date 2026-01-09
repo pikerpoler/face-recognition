@@ -161,7 +161,7 @@ def main(known_people_folder, image_to_check,output_folder, cpus, tolerance, sho
         else:
             process_images_in_process_pool(image_files_in_folder(image_to_check), known_names, known_face_encodings, cpus, tolerance, show_distance)
     else:
-        test_image(image_to_check, known_names, known_face_encodings, tolerance, show_distance)
+        test_image(image_to_check, output_folder, known_names, known_face_encodings, tolerance, show_distance)
 
 
 if __name__ == "__main__":

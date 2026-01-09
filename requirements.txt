@@ -1,0 +1,19 @@
+# Core dependencies
+face_recognition>=1.3.0
+numpy>=1.19.0
+Pillow>=8.0.0
+click>=7.0
+
+# Pin setuptools to avoid pkg_resources deprecation warning
+setuptools<81
+
+# UI - Tkinter (built-in, no install needed)
+# tkinter is part of Python standard library
+
+# UI - CustomTkinter (modern themed Tkinter)
+# Uncomment if using CustomTkinter UI:
+# customtkinter>=5.0.0
+
+# UI - Web (Flask)
+# Uncomment if using Web UI:
+# Flask>=2.0.0
